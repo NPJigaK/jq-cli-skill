@@ -57,10 +57,51 @@ For simple identifier keys, avoid inner quotes:
 jq '.foo' input.json
 ```
 
-Prefer `--arg` for PowerShell variables:
+### PowerShell string values
+
+For native jq in PowerShell 7.3+ with Standard or Windows argument passing,
+use `--arg`. Set `$status` to the intended string first. An empty string is
+a valid value. A null or missing value is an error.
+
+<!-- test:powershell-modern-arg -->
 
 ```powershell
-jq --arg status $status '.items[] | select(.status == $status)' input.json
+if ($status -isnot [string]) { throw 'Set $status to a string before filtering' }
+if ($status.Contains([char]0)) { throw 'Use the file-based example for a NUL value' }
+jq -nc --arg status $status 'inputs | .items[] | select(.status == $status)' ./input.json
+if (-not $? -or $LASTEXITCODE -ne 0) { throw 'jq filter failed' }
+```
+
+Legacy argument passing, including Windows PowerShell 5.1, can strip
+embedded quotes and drop empty arguments. When the value is dropped, jq can
+consume the intended filter as an argument value and output the entire
+input. A `-f` filter file handles quotes in the jq program. Argument values
+still need their own way through Legacy mode.
+See [PowerShell native argument passing](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_parsing#passing-arguments-that-contain-quote-characters).
+
+Use a trusted, writable working directory for this file-based example.
+Encode the value as one JSON string in UTF-8 without a BOM or an added
+newline. JSON escapes preserve CRLF, NUL, and Ctrl-Z through Windows
+text-mode reads. Use the generated ASCII relative path for `--rawfile` so
+that jq can open it even when the working directory has non-ASCII
+characters. This example also works in modern modes.
+
+<!-- test:powershell-rawfile-arg -->
+
+```powershell
+if ($status -isnot [string]) { throw 'Set $status to a string before filtering' }
+$statusFile = New-Item -ItemType File -Path ('./' + [IO.Path]::GetRandomFileName()) -ErrorAction Stop
+try {
+    $encoded = ConvertTo-Json -InputObject $status -Compress
+    [IO.File]::WriteAllText($statusFile.FullName, $encoded, [Text.UTF8Encoding]::new($false, $true))
+    jq -nc --rawfile status_json ('./' + $statusFile.Name) '
+      ($status_json | fromjson) as $status
+      | inputs | .items[] | select(.status == $status)
+    ' ./input.json
+    if (-not $? -or $LASTEXITCODE -ne 0) { throw 'jq filter failed' }
+} finally {
+    Remove-Item -LiteralPath $statusFile.FullName -ErrorAction Stop
+}
 ```
 
 ## cmd.exe

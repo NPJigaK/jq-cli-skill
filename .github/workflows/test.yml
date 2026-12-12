@@ -32,3 +32,6 @@ jobs:
       - name: Run the documented validation examples
         shell: bash
         run: python -B scripts/test_validation_examples.py
+      - name: Run the documented PowerShell argument examples
+        shell: pwsh
+        run: python -B scripts/test_powershell_quoting.py

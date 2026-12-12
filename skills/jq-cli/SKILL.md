@@ -35,6 +35,8 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
    - Use `.foo` only for identifier-like keys.
    - Use `.["key.with.dots"]` for unusual keys.
    - Pass user strings with `--arg name value`.
+     In PowerShell Legacy mode, use the [file-based argument example](references/quoting.md#powershell-string-values)
+     to preserve empty strings and quotes.
    - Pass trusted JSON values with `--argjson name JSON`.
    - Pass files with `--slurpfile name file.json` or `--rawfile name file.txt`.
    - Do not concatenate untrusted user text into a jq filter.
