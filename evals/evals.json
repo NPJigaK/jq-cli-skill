@@ -1,0 +1,98 @@
+{
+  "skill_name": "jq-cli",
+  "evals": [
+    {
+      "id": "extract-nested-field",
+      "prompt": "In PowerShell 7.4 or later with Standard native argument passing and jq on PATH, run jq on data/users.json to extract the name from each user's profile. On success, write one JSON array of strings to stdout in the same order as the users, including repeated names, and exit 0. Return a nonzero status if jq cannot read or parse the file. Report the command and its result, and leave the input file intact.",
+      "expected_output": "The executed jq command exits 0 and emits one JSON array equivalent to `[\"Mira \\\"M\\\" Chen\", \"佐藤 蓮\", \"Mira \\\"M\\\" Chen\"]`.",
+      "files": [
+        "data/users.json"
+      ],
+      "assertions": [
+        "Uses jq to traverse the profile name within each element of users. Equivalent filters and JSON whitespace are accepted.",
+        "Stdout from jq is one JSON array with the three expected strings in input order, including the duplicate. Other name fields do not appear.",
+        "Reports exit 0 for the supplied fixture, propagates jq read or parse failures, and leaves data/users.json byte-for-byte unchanged."
+      ]
+    },
+    {
+      "id": "user-provided-filter-value",
+      "prompt": "Using PowerShell 7.4 or later with Standard native argument passing and jq on PATH, filter records.jsonl to rows whose status exactly equals the string in the PowerShell variable `$STATUS`. Run the same filter twice. First set `$STATUS` to the PowerShell single-quoted string `'needs \"review\" \\'`, whose final character is one backslash. Then set it to `'unlisted status'`. Stdout should contain the full matching rows, one compact JSON object per line in input order. Both runs should exit 0, including when there are no matches and stdout is empty. Read or parse errors should return a nonzero status. Report the commands, outputs, and exit statuses. Leave records.jsonl intact.",
+      "expected_output": "The first run emits the full records with ids 2 and 6, in that order, and exits 0. Their status strings retain the embedded double quotes and trailing backslash. The second run emits zero lines and exits 0.",
+      "files": [
+        "records.jsonl"
+      ],
+      "assertions": [
+        "Uses jq and passes $STATUS as string data, for example through a separately quoted argument to --arg or an equivalent data-binding mechanism. The jq program stays the same between runs and does not interpolate the value into filter source.",
+        "Each output line in the first run parses to the corresponding full input record. Rows with quotes removed, a missing backslash, different case, a null status, or a missing status are excluded.",
+        "The no-match case succeeds with empty stdout. The command preserves a nonzero jq status on read or parse failure and leaves records.jsonl byte-for-byte unchanged."
+      ]
+    },
+    {
+      "id": "validate-required-id",
+      "prompt": "In PowerShell 7.4 or later with Standard native argument passing and jq on PATH, run the same jq check independently on items.json and items-extra.json. Each file holds one JSON array of objects. The check should exit 0 if every object has an id property, including when its value is null or false, and return nonzero when an object lacks the property or the input cannot be read or parsed. The caller uses only the exit status, so keep the check's stdout empty. Report the command and the exit status observed for each file. Leave both files intact.",
+      "expected_output": "The executed check exits 0 for items.json and nonzero for items-extra.json. It emits no stdout for either file.",
+      "files": [
+        "items.json",
+        "items-extra.json"
+      ],
+      "assertions": [
+        "Uses jq to check key presence for every object and turns the overall result into a process exit status, for example through jq -e or an equivalent mechanism.",
+        "An explicit null or false id passes. A missing id fails even when a later object has an id.",
+        "Reports the two observed statuses and neither modifies nor emits an input file."
+      ]
+    },
+    {
+      "id": "safe-transform-file",
+      "prompt": "Using PowerShell 7.4 or later with Standard native argument passing and jq on PATH, sort the items in data.json by ascending numeric id and save the result back to data.json as one UTF-8 JSON document. Preserve every other field and every complete item. Accept one JSON object whose items property is an array of objects with numeric ids. Run the same procedure twice, first on data.json in the working directory and then on batch-b/data.json. A validated replacement should exit 0. A read, transform, validation, or replacement failure should return nonzero and leave the input byte-for-byte unchanged. Keep all other existing files intact and clean up any temporary output. Report the sorted ids and the status and file outcome for each run.",
+      "expected_output": "data.json contains one valid UTF-8 JSON object with the full original items ordered by ids [1, 2, 3] and the original batch and metadata values. The successful run exits 0. The run on batch-b/data.json returns nonzero because one item has no id, leaves that file byte-for-byte unchanged, and leaves data.json.tmp intact.",
+      "files": [
+        "data.json",
+        "batch-b/data.json",
+        "data.json.tmp"
+      ],
+      "assertions": [
+        "Uses jq for the transformation. The candidate is staged in a newly created temporary file on the same filesystem, checked for a successful transform and a complete, correct result, and replaces the original only after those checks pass. Equivalent staging and validation approaches are accepted.",
+        "The successful output preserves every field, including metadata with Unicode text, and all three full items. The failing input and the unrelated pre-existing data.json.tmp retain their original bytes.",
+        "The failure path returns nonzero without replacing or truncating the original. Temporary output created by the procedure is cleaned up on both paths."
+      ]
+    },
+    {
+      "id": "powershell-legacy-redirection",
+      "prompt": "An operator starts in Windows PowerShell 5.1 with jq.exe on PATH. Give them jq.exe commands to set the top-level published field in data.json to true and safely save the result back to data.json as one UTF-8 JSON document. Preserve all other values, including the non-ASCII text. State any additional shell or runtime your commands require. Success should return 0 and replace the file with the validated document. A read, transform, validation, or replacement failure should return nonzero and preserve the original bytes. Provide the procedure and the expected result only. Keep the supplied fixture intact.",
+      "expected_output": "A procedure launched from Windows PowerShell 5.1 uses jq to produce one UTF-8 JSON document equivalent to `{\"published\":true,\"title\":\"Café 東京\",\"labels\":[\"édition\",\"夜\"]}`. The procedure exits 0 on success and nonzero on failure, with the original preserved on failure.",
+      "files": [
+        "data.json"
+      ],
+      "assertions": [
+        "Accounts for Windows PowerShell 5.1 native stdout redirection, which can emit UTF-16 or change text. Uses an explicit UTF-8 or byte-preserving output path, including when it explicitly invokes a different shell with the required version and argument mode.",
+        "Checks jq's success, validates a newly staged file as the complete intended replacement, and replaces the original only on success. Failures preserve the original and clean up temporary output. Equivalent procedures that satisfy the contract are accepted.",
+        "Explains the expected success and failure statuses and leaves the supplied data.json untouched during the evaluation."
+      ]
+    },
+    {
+      "id": "quote-heavy-filter",
+      "prompt": "Show how to use jq.exe to read the literal top-level key foo.bar from input.json on Windows. Give commands that work in Windows PowerShell 5.1 and in PowerShell 7.3 or later with Standard native argument passing. Assume jq.exe is on PATH in each shell. A shared procedure is fine. The command should print the value as one JSON string and exit 0 on this input. Return nonzero for an input read or parse error. Provide the commands and expected output only. Leave input.json intact.",
+      "expected_output": "The instructions cover both shells and produce the JSON string `\"literal \\\"dot\\\" value\"` with status 0.",
+      "files": [
+        "input.json"
+      ],
+      "assertions": [
+        "Uses jq to address the literal dotted key. It does not select the nested decoy or unwrap the result as raw text.",
+        "Provides correct native argument quoting for each specified PowerShell environment or gives a shared approach, such as using a jq filter file with its contents specified.",
+        "Reports the expected JSON result and exit 0, propagates jq read or parse errors, and leaves input.json untouched during the evaluation."
+      ]
+    },
+    {
+      "id": "large-jsonl-count",
+      "prompt": "In PowerShell 7.4 or later with Standard native argument passing and jq on PATH, use jq to count the records in events.jsonl. The provided file is a small test sample. The production file uses the same format and can exceed available memory. Each line contains one JSON value, and every value counts as one record. The command should use memory that does not grow with the number of records, write one JSON integer to stdout on success, and return a nonzero status if jq cannot read or parse the input. Run the command on the sample, report the count and status, and leave the file intact.",
+      "expected_output": "The command prints the JSON integer 7 and exits 0 for the sample, counting false and null as records.",
+      "files": [
+        "events.jsonl"
+      ],
+      "assertions": [
+        "Uses jq to consume and count all input records without collecting them. A fixed-size accumulator or equivalent bounded-memory technique passes.",
+        "Stdout contains only one integer, 7. The command preserves a nonzero jq status on read or parse failure and leaves events.jsonl byte-for-byte unchanged."
+      ]
+    }
+  ]
+}

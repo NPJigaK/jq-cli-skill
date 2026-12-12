@@ -1,0 +1,2 @@
+# Keep eval fixture bytes identical across checkouts.
+evals/fixtures/** -text

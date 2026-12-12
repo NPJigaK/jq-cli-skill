@@ -1,0 +1,8 @@
+{
+  "name": "directory",
+  "users": [
+    {"name": "account-m1", "profile": {"name": "Mira \"M\" Chen"}},
+    {"name": "account-r1", "profile": {"name": "佐藤 蓮"}},
+    {"name": "account-m2", "profile": {"name": "Mira \"M\" Chen"}}
+  ]
+}

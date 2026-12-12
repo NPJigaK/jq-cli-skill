@@ -1,0 +1,9 @@
+{
+  "batch": "synthetic-inventory",
+  "items": [
+    {"id": 3, "label": "Stationery", "details": {"inStock": false}},
+    {"id": 1, "label": "Café", "details": {"inStock": true}},
+    {"id": 2, "label": "道具", "details": {"inStock": true}}
+  ],
+  "metadata": {"note": "東京", "tags": ["draft", null]}
+}
