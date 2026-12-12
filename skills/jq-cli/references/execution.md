@@ -25,6 +25,56 @@ safe file writes.
 For reductions over many JSON inputs, use `jq -n 'reduce inputs as $x (...; ...)'`
 so the first input is not consumed before `inputs`.
 
+## Counting large inputs
+
+Choose the parser based on the size of the **largest top-level value**.
+
+| Input and operation | What jq keeps in memory |
+| --- | --- |
+| Many small values, such as JSONL, with a fixed-size reduction | One parsed value at a time plus the accumulator. An accumulator that collects records or distinct keys can still grow. |
+| One large array or object with `--stream` | The parser's path and current leaf plus the accumulator. Nesting and individual string sizes still matter. |
+| Small input with `-s`, `--slurpfile`, or `--rawfile` | The whole input or referenced file. Use these when it is small enough to hold in memory. |
+
+The [JSONL examples](#jsonl-record-counts) count a sequence of values with
+a single running total. Applying the same reduction to a single array
+would load that array and count it as one value.
+
+### Count elements in one large array
+
+In [jq's streaming format](https://jqlang.org/manual/v1.8/#streaming),
+`[path, value]` carries a scalar or empty container, and `[path]` marks a
+container's end. For example, `[null, {"x": []}]` emits `[[0], null]`,
+`[[1, "x"], []]`, `[[1, "x"]]`, and `[[1]]`. The final event closes
+the root array and its path contains only the last index. Add one to that
+index for the count. An empty array emits `[[], []]` and counts as zero.
+
+The reduction keeps only the finished count, reads to the end of the
+input, and fails on an empty file, a non-array root, a second value, or a
+parse error reported by jq. Run in Bash with UTF-8 text free of raw NUL
+bytes, which can make jq stop parsing before the end of the input.
+The `-b` flag with stdin redirection avoids Windows text-mode truncation
+at Ctrl-Z.
+
+<!-- test:stream-count-array -->
+
+```bash
+jq -bn --stream '
+  reduce inputs as $event (null;
+    if . != null then error("expected exactly one top-level array")
+    elif $event == [[], []] then 0
+    elif ($event[0][0] | type) != "number" then error("expected a top-level array")
+    elif ($event | length) == 1 and ($event[0] | length) == 1
+    then $event[0][0] + 1
+    else .
+    end)
+  | if . == null then error("expected one complete array") else . end
+' < items.json
+```
+
+For a small fixture, compare the result against `jq 'length' items.json`.
+If you use `--stream-errors`, handle its error events explicitly before
+counting. The example uses `--stream` so parser errors abort the reduction.
+
 ## Safe Argument Passing
 
 Never splice user values into the jq program text.
@@ -246,8 +296,10 @@ jq -ne '
 Count parsed JSON values in a stream. This handles JSONL and also accepts
 multiple values on a line, blank lines between values, and multiline values.
 
+<!-- test:stream-count-json-values -->
+
 ```bash
-jq -cn 'reduce inputs as $x (0; . + 1)' file.jsonl
+jq -bcn 'reduce inputs as $value (0; . + 1)' < file.jsonl
 ```
 
 To check line boundaries as you count, read raw lines and parse each with
