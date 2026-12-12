@@ -11,22 +11,27 @@ on:
     - cron: "37 3 * * 1"
   workflow_dispatch:
 
-permissions:
-  contents: read
-  security-events: write
+permissions: {}
 
 jobs:
   scan:
     name: Scan skills
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Run SkillSpector
-        uses: NPJigaK/skillspector-action@v1
+        uses: NPJigaK/skillspector-action@69eb745a0286aea42a25892f3cafd44e57a5749c # v1.1.1
         with:
           path: .
-          changed-only: true
+          changed-only: ${{ github.event_name == 'pull_request' }}
           upload-sarif: true
+          llm: false
           fail-on: none

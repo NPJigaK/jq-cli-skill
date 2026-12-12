@@ -197,6 +197,36 @@ grading material without running a model.
 python -B scripts/test_prepare_eval_workspace.py
 ```
 
+## SkillSpector Scans
+
+SkillSpector runs static analysis in report-only mode (`fail-on: none`). Pull
+requests to `main` scan changed skills, or all skills if the diff is unavailable.
+Pushes to `main`, the Monday 03:37 UTC schedule, and manual runs from `main`
+scan all skills. The jq examples run in the separate
+[Test jq examples workflow](https://github.com/NPJigaK/jq-cli-skill/actions/workflows/test.yml).
+
+Open the SkillSpector check on a pull request or find a scheduled run under
+[SkillSpector in Actions](https://github.com/NPJigaK/jq-cli-skill/actions/workflows/skillspector.yml).
+Review the run's **Summary** and download `skillspector-results` from
+**Artifacts** when available. If the SARIF upload succeeds, findings also appear
+under **Security and quality → Code scanning**.
+
+GitHub automatically disables scheduled workflows in public repositories after
+60 days without repository activity. See [GitHub's workflow reactivation guide](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows).
+If the workflow is disabled, maintainers can re-enable it and run a scan from
+`main` with the GitHub CLI.
+
+```bash
+gh workflow enable skillspector.yml
+gh workflow run skillspector.yml --ref main
+```
+
+The workflow pins its direct checkout and SkillSpector actions to full commit
+SHAs. For upgrades, review the upstream release notes, update the pins, then
+run a manual scan and check its reports.
+[Checkout releases](https://github.com/actions/checkout/releases) ·
+[SkillSpector action releases](https://github.com/NPJigaK/skillspector-action/releases)
+
 ## Repository Layout
 
 ```text
