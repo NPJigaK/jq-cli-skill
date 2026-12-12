@@ -47,15 +47,17 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
    - Use `-e` for boolean validation checks and interpret exit statuses.
    - If another command will consume saved output as JSON, validate it with
      `jq empty` when parseability is enough, or a stronger contract check. For
-     exactly one JSON value, include an input-count check such as `jq -s -e`.
+     exactly one JSON value in a small file, use `jq -se 'length == 1' file.json`.
    - Avoid dumping huge transformed JSON into the chat; write to a file or show a
      capped preview.
 7. Write files safely:
-   - Never redirect to the same file being read.
-   - Write to a temporary file, validate it with jq, then replace the target.
-   - Chain commands or check exit status so replacement only runs after
-     validation succeeds.
-   - Preserve the original until validation succeeds.
+   - Check the input count and shape before a single-document rewrite. An
+     earlier input can fail while a later one succeeds, leaving one output.
+   - Never redirect to the input or a predictable temporary path. Reserve a
+     unique file beside the target, validate the saved result, then replace.
+   - Stop on any shell, jq, or validation failure and clean up only your own
+     temporary file. Follow the [Bash or PowerShell example](references/execution.md#safe-file-writes)
+     before writing back.
 
 ## Common Patterns
 
@@ -80,16 +82,7 @@ jq -e 'all(.items[]; has("id"))' input.json
 Use a filter file for anything quote-heavy:
 
 ```bash
-jq -f transform.jq input.json > output.tmp
-jq empty output.tmp
-```
-
-Safely rewrite a JSON file:
-
-```bash
-jq '.items |= sort_by(.id)' data.json > data.json.tmp \
-  && jq -s -e 'length == 1' data.json.tmp > /dev/null \
-  && mv data.json.tmp data.json
+jq -f transform.jq input.json
 ```
 
 ## References

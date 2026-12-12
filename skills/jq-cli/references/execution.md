@@ -47,16 +47,22 @@ replace a file or feed another command, test the command on representative input
 before the full run. A jq command can parse and still produce the wrong contract:
 multiple JSON texts, raw strings, `null`, or a larger output than expected.
 
-Validate the saved output against the consumer's contract, not just syntax:
+For a small input containing one array, stop on a failed transform before
+checking the saved result. Use a fresh temporary file in a trusted directory:
 
 ```bash
-jq 'map({id, name})' input.json > output.tmp
-jq -s -e 'length == 1 and (.[0] | type == "array" and all(.[]; has("id") and has("name")))' output.tmp > /dev/null
+(
+  tmp=$(mktemp ./output.XXXXXXXX) || exit 1
+  trap 'rm -f -- "$tmp"' EXIT
+  jq -se 'select(length == 1) | .[0] | select(type == "array") | map({id, name})' input.json > "$tmp" &&
+    jq -se 'length == 1 and (.[0] | type == "array" and all(.[]; has("id") and has("name")))' "$tmp" > /dev/null &&
+    cat -- "$tmp"
+)
 ```
 
-The `-s` form above rejects extra top-level JSON texts before handing the file
-to a consumer that expects exactly one JSON value. If parseability of a JSON
-stream is the only contract, `jq empty output.tmp` is enough.
+The projection creates missing keys with null values. Check the original
+records first if those values are required. For parseability alone,
+`jq empty file.json` also accepts empty files and multiple JSON texts.
 
 ## Output Modes
 
@@ -95,43 +101,102 @@ jq -e 'all(.items[]; has("id"))' input.json
 
 ## Safe File Writes
 
-Never write directly to the file being read:
+Never redirect to the input or reuse a fixed temporary name. Either path
+could refer to the original, which the shell can truncate before jq runs.
+An earlier input can also fail while a later one succeeds. Checking only
+the output count and exit status can then lose part of the file.
+
+These examples sort a **small, single JSON object** in a trusted directory
+with no concurrent writers. They require an `items` array of objects with
+non-null IDs. Both use `-s` to check all input before emitting anything and
+`-e` to reject a failed `select`. Adapt the predicate to the actual contract.
+The saved document is compared with the expected transformation, including
+the other root fields, before replacement.
+
+Start with valid UTF-8 and unique object keys. jq can discard duplicate keys
+while parsing, so check for them separately before a rewrite if uncertain.
+The byte checks below reject raw NUL and Ctrl-Z, which can hide trailing
+input from jq on Windows. Escaped JSON strings are unaffected.
+
+Replacement creates a new file at the target path. Check permissions, ACLs,
+links, and backup requirements first. Other hard links retain the old data.
+If a writer could change the input concurrently, use a lock or stop.
+
+### Bash
+
+<!-- test:rewrite-bash -->
 
 ```bash
-# Wrong: can truncate input before jq reads it.
-jq '.items |= sort_by(.id)' data.json > data.json
+(
+  [[ -f data.json && ! -L data.json ]] || exit 1
+  set -o pipefail
+  bad=$(LC_ALL=C tr -cd '\000\032' < data.json | wc -c) || exit 1
+  (( bad == 0 )) || exit 1
+  tmp=$(mktemp ./data.json.XXXXXXXX) || exit 1
+  trap 'rm -f -- "$tmp"' EXIT
+  trap 'exit 1' HUP INT TERM
+  jq -se '
+    select(length == 1) | .[0]
+    | select(type == "object" and (.items | type == "array" and
+        all(.[]; type == "object" and .id != null)))
+    | .items |= sort_by(.id)
+  ' data.json > "$tmp" &&
+    jq -se --slurpfile src data.json '
+      length == 1 and ($src | length == 1) and
+      .[0] == ($src[0] | .items |= sort_by(.id))
+    ' "$tmp" > /dev/null &&
+    mv -f -- "$tmp" data.json &&
+    trap - EXIT
+)
 ```
 
-Use a temp file and validate before replacing. Chain the commands or check exit
-status explicitly so the replacement only runs after validation succeeds:
+### PowerShell 7.4+
 
-```bash
-jq '.items |= sort_by(.id)' data.json > data.json.tmp \
-  && jq -s -e 'length == 1' data.json.tmp > /dev/null \
-  && mv data.json.tmp data.json
-```
+Use Standard or Windows native argument passing for the inline quotes.
+Run in a filesystem directory. The script block scopes error handling to
+the rewrite. Check shell success as well as the native exit code, since a
+failed redirect can leave an earlier `$LASTEXITCODE` in place.
 
-On Windows, use the same idea with PowerShell commands. Use the following
-redirect pattern in PowerShell 7.4+ or another byte-preserving shell. Windows
-PowerShell 5.1 and PowerShell 7.3 or older treat redirected native stdout as
-text rather than preserving the original byte stream; Windows PowerShell 5.1
-commonly writes UTF-16 output that `jq` may not parse on the validation step.
+<!-- test:rewrite-powershell -->
 
 ```powershell
-jq '.items |= sort_by(.id)' data.json > data.json.tmp
-if ($LASTEXITCODE -eq 0) {
-  jq -s -e 'length == 1' data.json.tmp > $null
-}
-if ($LASTEXITCODE -eq 0) {
-  Move-Item -LiteralPath data.json.tmp -Destination data.json -Force
+& {
+  $ErrorActionPreference = 'Stop'
+  $file = Get-Item -LiteralPath ./data.json
+  if ($file.PSIsContainer -or $file.LinkType -eq 'SymbolicLink') {
+    throw 'Expected a regular file'
+  }
+  $utf8 = [Text.UTF8Encoding]::new($false, $true)
+  if ([IO.File]::ReadAllText($file.FullName, $utf8) -match '[\x00\x1a]') {
+    throw 'Raw NUL or Ctrl-Z in input'
+  }
+  $tmp = Join-Path $file.DirectoryName ([IO.Path]::GetRandomFileName())
+  [IO.File]::Open($tmp, [IO.FileMode]::CreateNew).Dispose()
+  try {
+    jq -se '
+      select(length == 1) | .[0]
+      | select(type == "object" and (.items | type == "array" and
+          all(.[]; type == "object" and .id != null)))
+      | .items |= sort_by(.id)
+    ' $file.FullName > $tmp
+    if (-not $? -or $LASTEXITCODE -ne 0) { throw 'Transform failed' }
+    jq -se --slurpfile src ./data.json '
+      length == 1 and ($src | length == 1) and
+      .[0] == ($src[0] | .items |= sort_by(.id))
+    ' $tmp > $null
+    if (-not $? -or $LASTEXITCODE -ne 0) { throw 'Validation failed' }
+    [IO.File]::Move($tmp, $file.FullName, $true)
+    $tmp = $null
+  } finally {
+    if ($tmp) { [IO.File]::Delete($tmp) }
+  }
 }
 ```
 
-In Windows PowerShell 5.1, run the redirect in `cmd.exe`, a POSIX shell, or
-PowerShell 7.4+. Prefer `jq -f transform.jq ... > data.json.tmp` when changing
-shells to avoid nested quoting mistakes.
-
-For valuable files, copy a backup or rely on git before replacing.
+Windows PowerShell 5.1 and PowerShell through 7.3 redirect native output
+as text. Version 5.1 commonly writes UTF-16, which can fail jq validation.
+Run the complete rewrite in Bash or PowerShell 7.4+ instead. When switching
+shells, a reviewed `.jq` filter file can simplify quoting.
 
 ## Validation Snippets
 
