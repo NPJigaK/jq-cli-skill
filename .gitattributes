@@ -1,2 +1,6 @@
 # Keep eval fixture bytes identical across checkouts.
 evals/fixtures/** -text
+
+# Keep the two copies of the license byte-identical.
+/LICENSE text eol=lf
+/skills/jq-cli/LICENSE text eol=lf
