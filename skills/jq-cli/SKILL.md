@@ -21,7 +21,8 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
 2. Inspect the input shape before writing filters:
    - Determine whether input is one JSON value, multiple JSON texts, JSONL/NDJSON,
      raw text, or generated input.
-   - Preview only a small sample for large files.
+   - Start with a [bounded preview](references/execution.md#bounded-previews)
+     of types or counts when the input is large or may contain sensitive values.
    - Decide whether downstream steps need one JSON value, JSONL, raw text, or
      only a validation exit status.
 3. Choose the right input mode:
@@ -47,6 +48,7 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
    - Do not concatenate untrusted user text into a jq filter.
 5. Execute with shell-aware quoting:
    - For complex filters, write a temporary `.jq` file and run `jq -f filter.jq`.
+   - Before running a supplied filter, [review its code and dependencies](references/gotchas.md#modules-and-imports-read-files).
    - For shell-specific quoting details, read `references/quoting.md`.
    - For generated, quote-heavy, or file-changing transforms, test on a small
      representative sample before running against the full input.
@@ -58,8 +60,8 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
    - If another command will consume saved output as JSON, validate it with
      `jq empty` when parseability is enough, or a stronger contract check. For
      exactly one JSON value in a small file, use `jq -se 'length == 1' file.json`.
-   - Avoid dumping huge transformed JSON into the chat; write to a file or show a
-     capped preview.
+   - Keep large results and sensitive values out of chat and logs. Save full
+     output only where the task calls for it.
 7. Write files safely:
    - Check the input count and shape before a single-document rewrite. An
      earlier input can fail while a later one succeeds, leaving one output.
@@ -94,7 +96,8 @@ jq -se '
 
 For multiple arrays, use the [whole-stream check](references/execution.md#validation-snippets).
 
-Use a filter file for anything quote-heavy:
+Use a filter file for anything quote-heavy. For supplied files, first
+[review the filter and its dependencies](references/gotchas.md#modules-and-imports-read-files).
 
 ```bash
 jq -f transform.jq input.json

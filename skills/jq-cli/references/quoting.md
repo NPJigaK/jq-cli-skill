@@ -8,6 +8,9 @@ command must work in a specific shell.
 Prefer `-f filter.jq` for complex filters. It removes most shell quoting risk
 and makes the jq program reviewable.
 
+Before using a filter from a repository or another source, review the file
+and its [resolved dependencies](gotchas.md#modules-and-imports-read-files).
+
 ```bash
 jq -f transform.jq input.json
 ```

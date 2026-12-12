@@ -147,8 +147,44 @@ records first if those values are required. For parseability alone,
 | No color | `-M` | Use for logs, files, or tests. |
 | No trailing newline | `-j` | Rare; use only when the consumer requires it. |
 
-Do not paste massive stdout into the final answer. Write full output to a file
-and summarize a capped preview.
+## Bounded previews
+
+Start with types or counts for large or sensitive files. Use only approved
+fields when values are necessary, and limit both the number of results and
+the size of individual values. Use a trusted jq setup, including any
+[startup code and modules](gotchas.md#modules-and-imports-read-files).
+
+This Bash example prints a compact JSON array of up to five top-level type
+names, or an empty array for empty input. It uses at most 52 bytes including
+the final LF. The shell reports a generic failure because raw parser
+diagnostics can include input.
+
+<!-- test:preview-types -->
+
+```bash
+jq -bMnc '[limit(5; inputs | type)]' 2>/dev/null < records.jsonl || {
+  printf '%s\n' 'Could not preview JSON input' >&2
+  false
+}
+```
+
+The limit caps output. jq still parses each sampled top-level value in
+full. Use [streaming](#counting-large-inputs) when one value itself is too
+large to load. A successful preview may leave later input unread.
+
+For complete JSONL validation, check one jq-parseable value per line
+through end of file. Keep stdout empty and report only a generic error.
+See [JSONL record counts](#jsonl-record-counts) for parser limitations.
+
+<!-- test:validate-private-jsonl -->
+
+```bash
+jq -bRn 'reduce inputs as $line (0; ($line | fromjson) as $value | . + 1)' \
+  2>/dev/null < records.jsonl > /dev/null || {
+  printf '%s\n' 'JSONL validation failed' >&2
+  false
+}
+```
 
 ## Exit Status
 
