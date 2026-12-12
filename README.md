@@ -120,6 +120,15 @@ short, while `references/execution.md`, `references/quoting.md`, and
 
 ## Evaluation Loop
 
+Run the [safe rewrite examples](skills/jq-cli/references/execution.md#safe-file-writes)
+on temporary fixtures from the repository root with Python 3.10+, jq, and
+Bash or PowerShell 7.4+. The tests exercise every available shell and check
+that failed transforms leave the original and neighboring files intact.
+
+```bash
+python -B scripts/test_safe_rewrites.py
+```
+
 The skill includes a small seed set of evaluation cases in
 `skills/jq-cli/evals/evals.json`. These are not OpenAI hosted Evals API objects.
 
