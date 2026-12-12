@@ -129,6 +129,13 @@ that failed transforms leave the original and neighboring files intact.
 python -B scripts/test_safe_rewrites.py
 ```
 
+With Bash available, run the validation examples against temporary inputs for
+stream-wide checks, allowlist filtering, and JSONL line counting.
+
+```bash
+python -B scripts/test_validation_examples.py
+```
+
 The skill includes a small seed set of evaluation cases in
 `skills/jq-cli/evals/evals.json`. These are not OpenAI hosted Evals API objects.
 

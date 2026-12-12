@@ -24,7 +24,9 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
    - Decide whether downstream steps need one JSON value, JSONL, raw text, or
      only a validation exit status.
 3. Choose the right input mode:
-   - Normal JSON or JSONL: default jq input is usually correct.
+   - JSON values or JSONL records: default jq input reads a stream of values.
+     Use [line-by-line parsing](references/execution.md#jsonl-record-counts)
+     when the contract requires one value per line.
    - No input / construct JSON: use `-n`.
    - Raw lines or non-JSON text: use `-R`; combine with `-s` only when the whole
      file is known to be small enough to hold in memory.
@@ -44,7 +46,8 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
 6. Bound and interpret output:
    - Use `-c` for compact JSON lines.
    - Use `-r` only when the consumer expects raw strings, not JSON.
-   - Use `-e` for boolean validation checks and interpret exit statuses.
+   - Use `-e` for boolean validation. For multiple inputs, compute one final
+     boolean for the whole stream since `-e` reflects the last result.
    - If another command will consume saved output as JSON, validate it with
      `jq empty` when parseability is enough, or a stronger contract check. For
      exactly one JSON value in a small file, use `jq -se 'length == 1' file.json`.
@@ -73,11 +76,16 @@ Filter by a user-provided string:
 jq --arg status "active" '.items[] | select(.status == $status)' input.json
 ```
 
-Validate a condition with exit status:
+Validate that a small file contains exactly one array of objects with IDs:
 
 ```bash
-jq -e 'all(.items[]; has("id"))' input.json
+jq -se '
+  length == 1 and (.[0] | type == "array" and
+    all(.[]; type == "object" and has("id")))
+' items.json
 ```
+
+For multiple arrays, use the [whole-stream check](references/execution.md#validation-snippets).
 
 Use a filter file for anything quote-heavy:
 

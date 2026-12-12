@@ -12,6 +12,9 @@ jq '.id' records.jsonl
 ```
 
 Only use `-s` when you actually need all records in memory at once.
+Default input ignores line boundaries. Use the
+[line-by-line count](execution.md#jsonl-record-counts) to check that each line
+contains one value.
 
 ## `-r` Changes the Contract
 
@@ -34,11 +37,14 @@ jq '[.items[].id]' input.json
 
 ## Missing Keys Produce `null`
 
-`.foo` on an object without `foo` yields `null`. For validation, use `has`,
-explicit comparisons, and `-e`:
+`.foo` on an object without `foo` yields `null`. For a small file that
+must contain exactly one object with a non-null `foo`, check both the input
+count and the field.
 
 ```bash
-jq -e 'has("foo") and (.foo != null)' input.json
+jq -se '
+  length == 1 and (.[0] | type == "object" and has("foo") and .foo != null)
+' input.json
 ```
 
 ## Successful jq Can Still Have the Wrong Contract
@@ -49,9 +55,10 @@ JSON value, JSONL, raw text, or only a validation exit status. Save important
 outputs to a temp file and validate that contract explicitly.
 
 With `-e`, jq sets the exit status from the last output value. A check can emit
-`false` for an earlier JSON text and `true` for a later one, then exit `0`. If a
-consumer expects exactly one JSON value, use `-s` and assert `length == 1` before
-checking the value.
+`false` for an earlier JSON text and `true` for a later one, then exit `0`.
+Use the [whole-stream check](execution.md#validation-snippets) to produce one
+verdict. If a consumer expects exactly one JSON value in a small file, use
+`-s` and assert `length == 1` before checking the value.
 
 ## Precision Can Matter
 
