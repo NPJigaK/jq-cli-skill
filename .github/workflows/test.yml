@@ -35,3 +35,6 @@ jobs:
       - name: Run the documented PowerShell argument examples
         shell: pwsh
         run: python -B scripts/test_powershell_quoting.py
+      - name: Test evaluation workspace preparation
+        shell: bash
+        run: python -B scripts/test_prepare_eval_workspace.py

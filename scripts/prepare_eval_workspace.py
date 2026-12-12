@@ -6,13 +6,17 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 
 TOP_LEVEL_KEYS = {"skill_name", "evals"}
 EVAL_KEYS = {"id", "prompt", "expected_output", "files", "assertions"}
+WORKSPACE_NAMES = {"grading", "manifest.json", "readme.md"}
+INVALID_PATH_CHARS = re.compile(r'[<>:"\\|?*\x00-\x1f]')
+WINDOWS_DEVICE_NAME = re.compile(r"^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]) *(?:\.|$)", re.I)
 
 
 def fail(message: str) -> None:
@@ -60,7 +64,7 @@ def load_cases(path: Path) -> tuple[str, list[dict[str, Any]]]:
             fail(f"evals[{index}] is missing required keys: {', '.join(missing)}")
 
         case_id = case["id"]
-        if not isinstance(case_id, (str, int)) or str(case_id).strip() == "":
+        if type(case_id) not in (str, int) or str(case_id).strip() == "":
             fail(f"evals[{index}].id must be a non-empty string or integer")
 
         case_id_text = str(case_id)
@@ -101,24 +105,57 @@ def load_cases(path: Path) -> tuple[str, list[dict[str, Any]]]:
 
 def write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8", newline="\n")
+    with path.open("x", encoding="utf-8", newline="\n") as stream:
+        stream.write(text)
 
 
-def task_markdown(skill_name: str, skill_path: Path, case: dict[str, Any], mode: str) -> str:
-    if mode == "with_skill":
-        setup = (
-            f"Start a clean agent session with the `{skill_name}` skill installed or "
-            f"available from `{skill_path.as_posix()}`. Use the skill for the task."
-        )
-    else:
-        setup = (
-            f"Start a clean baseline session where the `{skill_name}` skill is not "
-            "installed or enabled. If comparing a revision, use the previous skill "
-            "snapshot instead."
-        )
+def fixture_files(case_dir: Path, case: dict[str, Any]) -> list[tuple[PurePosixPath, Path]]:
+    files = []
+    seen: set[str] = set()
+    for name in case["files"]:
+        relative = PurePosixPath(name)
+        if (
+            relative.is_absolute()
+            or not relative.parts
+            or relative.as_posix() != name
+            or ".." in relative.parts
+            or relative.parts[0].casefold() == "task.md"
+            or any(
+                INVALID_PATH_CHARS.search(part) or part.endswith((" ", "."))
+                or WINDOWS_DEVICE_NAME.match(part)
+                for part in relative.parts
+            )
+        ):
+            fail(f"eval {case['id']}: invalid fixture path {name!r}")
 
-    files = case["files"]
-    file_block = "\n".join(f"- `{item}`" for item in files) if files else "- None"
+        key = name.casefold()
+        if any(
+            key == other or key.startswith(other + "/") or other.startswith(key + "/")
+            for other in seen
+        ):
+            fail(f"eval {case['id']}: conflicting fixture path {name!r}")
+        seen.add(key)
+
+        source = case_dir.joinpath(*relative.parts).resolve()
+        if not source.is_relative_to(case_dir) or not source.is_file():
+            fail(f"eval {case['id']}: fixture must be a file within {case_dir}: {name!r}")
+        files.append((relative, source))
+    return files
+
+
+def task_markdown(case: dict[str, Any]) -> str:
+    file_block = "\n".join(f"- `{item}`" for item in case["files"]) or "- None"
+    return f"""# Task
+
+{case["prompt"]}
+
+## Input files
+
+{file_block}
+"""
+
+
+def grading_markdown(case: dict[str, Any]) -> str:
     assertions = case.get("assertions", [])
     assertions_block = ""
     if assertions:
@@ -129,42 +166,35 @@ def task_markdown(skill_name: str, skill_path: Path, case: dict[str, Any], mode:
 {assertion_lines}
 """
 
-    return f"""# {case["id"]} ({mode})
-
-{setup}
-
-## Task
-
-{case["prompt"]}
-
-## Input Files
-
-{file_block}
+    return f"""# {case["id"]}
 
 ## Expected Output
 
 {case["expected_output"]}
 {assertions_block}
-
-## Record
-
-- Save the agent response or produced artifacts in this directory.
-- Record whether the expected output was satisfied.
-- Note any safety, quoting, output-contract, or resource-use issues.
 """
 
 
-def workspace_readme(skill_name: str, cases: list[dict[str, Any]]) -> str:
-    case_lines = "\n".join(f"- `{case['id']}`" for case in cases)
+def workspace_readme(skill_path: Path, cases: list[dict[str, Any]]) -> str:
+    case_lines = "\n".join(f"- `{case['directory']}/`" for case in cases)
     return f"""# jq-cli Eval Workspace
 
-Run each case in a fresh context. Compare `with_skill` against `without_skill`
-or against an older skill snapshot. Keep generated outputs in this workspace,
-not in the skill directory.
+Run each mode in a fresh session with its own case subdirectory as the working
+directory. Send that directory's `TASK.md` and use its local fixtures.
 
-Skill: `{skill_name}`
+- `with_skill` uses the jq-cli skill from `{skill_path.as_posix()}`.
+- `without_skill` uses a session where the jq-cli skill is unavailable.
 
-Cases:
+Use the same client, model, shell, and jq version in both modes.
+
+Give agents access only to their task directory and, for `with_skill`, the
+chosen skill's runtime files. Keep `grading/` and the source evals outside
+those accessible files. A working directory alone does not restrict
+filesystem access.
+Use the grading files after both runs to assess their saved results.
+
+## Cases
+
 {case_lines}
 """
 
@@ -181,32 +211,49 @@ def prepare_workspace(evals_path: Path, skill_path: Path, out_dir: Path) -> None
 
     skill_name, cases = load_cases(evals_path)
 
+    used_slugs: dict[str, str] = {}
+    plan = []
+    for case in cases:
+        case_slug = slug(case["id"])
+        if case_slug in WORKSPACE_NAMES or WINDOWS_DEVICE_NAME.match(case_slug):
+            fail(f"eval {case['id']!r} uses reserved directory name {case_slug!r}")
+        if case_slug in used_slugs:
+            fail(f"eval IDs {used_slugs[case_slug]!r} and {case['id']!r} both map to {case_slug!r}")
+        used_slugs[case_slug] = case["id"]
+        fixtures = fixture_files(evals_path.parent / "fixtures" / case_slug, case)
+        plan.append((case, case_slug, fixtures))
+
+    if out_dir.is_relative_to(skill_path):
+        fail(f"output directory must be outside the installable skill: {out_dir}")
+    if out_dir.exists() and not out_dir.is_dir():
+        fail(f"output path is not a directory: {out_dir}")
     if out_dir.exists() and any(out_dir.iterdir()):
         fail(f"output directory already exists and is not empty: {out_dir}")
     out_dir.mkdir(parents=True, exist_ok=True)
 
+    manifest_cases = []
+    for case, case_slug, fixtures in plan:
+        manifest_cases.append({"id": case["id"], "directory": case_slug, "files": case["files"]})
+        task = task_markdown(case)
+        for mode in ("with_skill", "without_skill"):
+            task_dir = out_dir / case_slug / mode
+            write_text(task_dir / "TASK.md", task)
+            for relative, source in fixtures:
+                destination = task_dir.joinpath(*relative.parts)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                with source.open("rb") as source_stream, destination.open("xb") as output_stream:
+                    shutil.copyfileobj(source_stream, output_stream)
+        write_text(out_dir / "grading" / f"{case_slug}.md", grading_markdown(case))
+
+    write_text(out_dir / "README.md", workspace_readme(skill_path, manifest_cases))
     manifest = {
         "skill_name": skill_name,
-        "evals_path": evals_path.as_posix(),
         "skill_path": skill_path.as_posix(),
         "case_count": len(cases),
-        "cases": cases,
+        "cases": manifest_cases,
     }
+    # A complete workspace always has a manifest.
     write_text(out_dir / "manifest.json", json.dumps(manifest, indent=2) + "\n")
-    write_text(out_dir / "README.md", workspace_readme(skill_name, cases))
-
-    used_slugs: set[str] = set()
-    for case in cases:
-        case_slug = slug(case["id"])
-        if case_slug in used_slugs:
-            fail(f"eval id produces duplicate directory name: {case['id']}")
-        used_slugs.add(case_slug)
-
-        for mode in ("with_skill", "without_skill"):
-            write_text(
-                out_dir / case_slug / mode / "TASK.md",
-                task_markdown(skill_name, skill_path, case, mode),
-            )
 
     print(f"Prepared {len(cases)} eval cases in {out_dir}")
 
@@ -218,7 +265,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument(
         "--evals",
         type=Path,
-        default=Path("skills/jq-cli/evals/evals.json"),
+        default=Path("evals/evals.json"),
         help="Path to evals.json.",
     )
     parser.add_argument(
@@ -235,7 +282,10 @@ def main(argv: list[str]) -> int:
     )
     args = parser.parse_args(argv)
 
-    prepare_workspace(args.evals, args.skill_path, args.out)
+    try:
+        prepare_workspace(args.evals, args.skill_path, args.out)
+    except (OSError, UnicodeError) as exc:
+        fail(str(exc))
     return 0
 
 

@@ -248,7 +248,6 @@ using.
 - `references/` contains runtime guidance that the skill loads when needed.
 - `agents/openai.yaml` is OpenAI/Codex UI metadata. Clients that do not read it
   can ignore it without changing the Skill semantics.
-- `evals/` contains repository validation examples. Ordinary clients can ignore
-  it.
+- Repository evals are under `evals/` outside the installable directory.
 - Invocation syntax is client-specific: Codex uses `$jq-cli`; Claude Code and
   Cursor commonly use `/jq-cli` or a skill menu.

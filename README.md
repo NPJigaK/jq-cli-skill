@@ -170,26 +170,39 @@ Windows PowerShell 5.1.
 python -B scripts/test_powershell_quoting.py
 ```
 
-Use Python 3.10 or newer for the evaluation workspace generator. The skill
-includes a small seed set of evaluation cases in
-`skills/jq-cli/evals/evals.json`. These are not OpenAI hosted Evals API objects.
-
-From the repository root, prepare a local workspace outside the repository, then
-run each case in a clean agent session with and without the skill:
+The local evaluation cases live in [evals/evals.json](evals/evals.json) and
+use Python 3.10 or newer for workspace generation. From the repository root,
+prepare a workspace outside the repository.
 
 ```bash
 python scripts/prepare_eval_workspace.py --out ../jq-cli-eval-workspace/iteration-1
 ```
 
-The generated task files include absolute paths to the skill under evaluation.
-Record the agent output and pass/fail notes in the generated workspace. Keep
-generated eval results out of the installable `skills/jq-cli/` directory.
+Each case gets separate `with_skill` and `without_skill` working directories.
+Both contain the same `TASK.md` and independent copies of the input fixtures.
+Run the tasks in separate, clean sessions and use the skill path in the
+generated README only in the `with_skill` session.
+
+Give each session access to its own task directory and any permitted skill
+runtime files. Keep `grading/` and the source `evals/` outside its accessible
+files. A working directory alone does not restrict filesystem access. If
+testing an older skill that bundles evals, point `--skill-path` to a runtime
+copy with that eval material removed. Read the grading files after both runs
+to assess the answers and record results outside the installable skill.
+
+The tests exercise fixture copying, input validation, and separation of
+grading material without running a model.
+
+```bash
+python -B scripts/test_prepare_eval_workspace.py
+```
 
 ## Repository Layout
 
 ```text
 README.md
 INSTALL.md
+evals/
 scripts/
 skills/jq-cli/
 ```

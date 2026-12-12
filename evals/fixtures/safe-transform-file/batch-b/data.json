@@ -1,0 +1,9 @@
+{
+  "batch": "synthetic-inventory",
+  "items": [
+    {"id": 3, "label": "Stationery"},
+    {"label": "No id"},
+    {"id": 2, "label": "道具"}
+  ],
+  "metadata": {"note": "東京"}
+}
