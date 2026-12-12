@@ -20,7 +20,10 @@ class ValidationExampleTests(unittest.TestCase):
         cls.bash = bash
         reference = REFERENCE.read_text(encoding="utf-8")
         cls.examples = {}
-        for name in ("stream-validation", "allowlist-filter", "jsonl-line-count"):
+        for name in (
+            "stream-validation", "allowlist-filter", "jsonl-line-count",
+            "stream-count-json-values", "stream-count-array",
+        ):
             blocks = re.findall(
                 rf"^<!-- test:{name} -->\n\n*```bash\n(.*?)^```$", reference, re.M | re.S
             )
@@ -115,6 +118,57 @@ class ValidationExampleTests(unittest.TestCase):
         for label, content, expected, fails in cases:
             with self.subTest(case=label):
                 self.check_example("jsonl-line-count", {"file.jsonl": content}, expected, fails=fails)
+
+    def test_stream_counts_agree(self) -> None:
+        mixed_values = [None, [], {}, {"nested": [1, [], {"key": 9}]}, [True], "日本語", 0, False]
+        cases = (
+            ("empty", []),
+            ("mixed JSON values", mixed_values),
+            ("last element is a nested array", [0, [1, [2, []]]]),
+            ("last element is a nested object", [0, {"nested": {"empty": []}}]),
+            ("last element is an empty array", [0, []]),
+            ("last element is an empty object", [0, {}]),
+        )
+        for label, items in cases:
+            jsonl = "".join(f"{json.dumps(item, ensure_ascii=False)}\n" for item in items).encode("utf-8")
+            array = json.dumps(items, ensure_ascii=False, indent=2).encode("utf-8")
+            with self.subTest(case=label, example="stream-count-json-values"):
+                self.check_example("stream-count-json-values", {"file.jsonl": jsonl}, [len(items)])
+            with self.subTest(case=label, example="stream-count-array"):
+                self.check_example("stream-count-array", {"items.json": array}, [len(items)])
+
+    def test_stream_count_json_values_accepts_whitespace_between_values(self) -> None:
+        content = b'\n  null {\n  "nested": [1, 2]\n}\n\nfalse'
+        self.check_example("stream-count-json-values", {"file.jsonl": content}, [3])
+
+    def test_stream_count_json_values_rejects_malformed_input(self) -> None:
+        cases = (
+            ("malformed value after valid records", b'null\nfalse\n{"id":'),
+            ("raw Ctrl-Z after a valid record", b"true\n\x1a"),
+        )
+        for label, content in cases:
+            with self.subTest(case=label):
+                self.check_example("stream-count-json-values", {"file.jsonl": content}, [], fails=True)
+
+    def test_stream_count_array_rejects_invalid_input(self) -> None:
+        cases = (
+            ("empty file", b""),
+            ("whitespace-only file", b" \t\r\n"),
+            ("scalar root", b"null"),
+            ("empty object root", b"{}"),
+            ("nonempty object root", b'{"nested": [1]}'),
+            ("empty array then nonempty array", b"[]\n[1]"),
+            ("nonempty array then empty array", b"[1]\n[]"),
+            ("two nonempty arrays", b"[1]\n[2]"),
+            ("two empty arrays", b"[]\n[]"),
+            ("array then scalar", b"[1]\nnull"),
+            ("truncated array after nested element", b'[1, {"nested": []}'),
+            ("malformed input after closed array", b"[1]\n["),
+            ("raw Ctrl-Z after closed array", b"[1]\n\x1a"),
+        )
+        for label, content in cases:
+            with self.subTest(case=label):
+                self.check_example("stream-count-array", {"items.json": content}, [], fails=True)
 
 
 if __name__ == "__main__":

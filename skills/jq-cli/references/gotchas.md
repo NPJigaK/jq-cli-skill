@@ -93,7 +93,10 @@ Watch for filters that multiply data:
 - recursive descent `..` over large documents
 - unbounded `range`, recursion, or `while`
 
-For big inputs, prefer streaming reductions and capped previews.
+For big inputs, prefer fixed-size reductions and capped previews. Ordinary
+`inputs` still parses a whole top-level value. For one huge array or object,
+see [Counting large inputs](execution.md#counting-large-inputs) for when to
+use `--stream`.
 
 ## Time and Locale Functions Vary
 

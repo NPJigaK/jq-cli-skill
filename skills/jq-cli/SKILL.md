@@ -30,7 +30,11 @@ Prefer small, verified jq commands over ad hoc JSON parsing in shell text tools.
    - No input / construct JSON: use `-n`.
    - Raw lines or non-JSON text: use `-R`; combine with `-s` only when the whole
      file is known to be small enough to hold in memory.
-   - Large nested data: consider `--stream` or `reduce inputs` before `-s`.
+   - Many small JSON values: use `jq -n` with `reduce inputs` and fixed-size
+     state for aggregates.
+   - One huge array or object: use `--stream` for incremental parsing.
+     Ordinary `inputs` still loads each full top-level value. See
+     [Counting large inputs](references/execution.md#counting-large-inputs).
 4. Build the filter safely:
    - Use `.foo` only for identifier-like keys.
    - Use `.["key.with.dots"]` for unusual keys.
