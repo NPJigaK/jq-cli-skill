@@ -29,3 +29,6 @@ jobs:
           jq --version
           python --version
           python -B scripts/test_safe_rewrites.py
+      - name: Run the documented validation examples
+        shell: bash
+        run: python -B scripts/test_validation_examples.py

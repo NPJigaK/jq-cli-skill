@@ -15,7 +15,7 @@ safe file writes.
 | Input | Prefer | Notes |
 | --- | --- | --- |
 | One JSON value | `jq 'filter' file.json` | Default mode parses JSON and runs the filter. |
-| Multiple JSON texts / JSONL | `jq 'filter' file.jsonl` | jq can read a stream of JSON texts. |
+| Multiple JSON texts / JSONL | `jq 'filter' file.jsonl` | Default input reads a stream of values without enforcing line boundaries. |
 | Construct JSON | `jq -n 'filter'` | Runs once with `null` input. |
 | Raw text lines | `jq -R 'filter' file.txt` | Each line becomes a string. |
 | Small whole-file text | `jq -Rs 'filter' file.txt` | Reads the entire file as one string. |
@@ -33,12 +33,34 @@ Never splice user values into the jq program text.
 jq --arg key "customer.id" '.[$key]' input.json
 jq --arg status "active" '.items[] | select(.status == $status)' input.json
 jq --argjson limit 25 '.items[:$limit]' input.json
-jq --slurpfile allowlist allowlist.json '.items[] | select(.id as $id | $allowlist[0] | index($id))' input.json
 jq --rawfile body message.txt '.message = $body' input.json
 ```
 
 Use `--argjson` only for text that is intended to be valid JSON. If the value is
 from a user and should be treated as text, use `--arg`.
+
+### Allowlist filtering
+
+Keep only exact ID matches from `input.json`, where each input object has an
+`items` array. Require `allowlist.json` to contain exactly one array of
+numeric or string IDs. An empty array matches nothing. Equality preserves
+the distinction between numbers and strings.
+
+<!-- test:allowlist-filter -->
+
+```bash
+jq -nc --slurpfile allowlist allowlist.json '
+  if ($allowlist | length == 1 and
+      (.[0] | type == "array" and
+        all(.[]; type == "number" or type == "string")))
+  then inputs | .items[]
+    | select(type == "object" and has("id"))
+    | .id as $id
+    | select(any($allowlist[0][]; . == $id))
+  else error("expected one allowlist array of string or numeric IDs")
+  end
+' input.json
+```
 
 ## Sample and Contract Checks
 
@@ -93,11 +115,9 @@ Use `-e` for checks:
 | Usage/system error | 2 |
 | jq compile error | 3 |
 
-Example:
-
-```bash
-jq -e 'all(.items[]; has("id"))' input.json
-```
+For a stream-wide check, reduce the inputs to one boolean. A successful last
+result can otherwise mask an earlier false result. See
+[Validation Snippets](#validation-snippets).
 
 ## Safe File Writes
 
@@ -206,14 +226,43 @@ Parse-only validation:
 jq empty file.json
 ```
 
-Ensure every object has a key:
+Validate a stream of arrays with one exit status. Each input must be an
+array of objects that contain `id`. An empty stream and empty arrays pass.
+An explicit null `id` counts as present. The reduction reads through the last
+input so a jq parse error after an earlier failed check still surfaces.
+
+<!-- test:stream-validation -->
 
 ```bash
-jq -e 'all(.[]; has("id"))' file.json
+jq -ne '
+  reduce inputs as $batch (true;
+    . and ($batch | type == "array" and
+      all(.[]; type == "object" and has("id"))))
+' items.json
 ```
 
-Count JSONL records:
+### JSONL record counts
+
+Count parsed JSON values in a stream. This handles JSONL and also accepts
+multiple values on a line, blank lines between values, and multiline values.
 
 ```bash
 jq -cn 'reduce inputs as $x (0; . + 1)' file.jsonl
 ```
+
+To check line boundaries as you count, read raw lines and parse each with
+`fromjson`. Blank and whitespace-only lines fail. An empty file returns
+zero. CRLF and a final line without a newline are accepted. The reduction
+prints the count only after every line passes.
+
+<!-- test:jsonl-line-count -->
+
+```bash
+jq -bRn 'reduce inputs as $line (0; ($line | fromjson) as $value | . + 1)' < file.jsonl
+```
+
+In Bash, use the stdin redirection and `-b` together. Native Windows jq can
+stop at Ctrl-Z when it opens the file in text mode. This check uses jq's
+parser, which also accepts some nonstandard values such as `NaN`. Use a
+strict validator when you need to enforce standard JSON syntax or UTF-8
+encoding.
