@@ -65,9 +65,8 @@ The installable Skill is:
 skills/jq-cli/
 ```
 
-Install that directory as a whole. Do not install the repository root as a
-Skill, and do not copy only `SKILL.md`; the `references/` directory is part of
-the runtime guidance.
+Install the whole directory so the skill can load its references and carries
+its [MIT license](skills/jq-cli/LICENSE).
 
 ## Usage
 
@@ -143,6 +142,21 @@ status.
 Skill response: install `skills/jq-cli/` as a whole. The main `SKILL.md` stays
 short, while `references/execution.md`, `references/quoting.md`, and
 `references/gotchas.md` hold detail that agents load only when needed.
+
+## Package Checks
+
+Run the package checks with Python 3.10 or newer when changing skill metadata,
+references, or the bundled license.
+
+```bash
+python -m pip install -r requirements-test.txt
+python -B scripts/validate_skill_package.py
+python -B scripts/test_validate_skill_package.py
+```
+
+The checks compare the skill name across the package, Codex prompt, and eval
+definitions. They also check local Markdown links and the bundled license.
+These checks read files. The jq examples run in the separate tests below.
 
 ## Evaluation Loop
 

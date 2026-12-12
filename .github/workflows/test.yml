@@ -38,3 +38,9 @@ jobs:
       - name: Test evaluation workspace preparation
         shell: bash
         run: python -B scripts/test_prepare_eval_workspace.py
+      - name: Check the installable skill package
+        shell: bash
+        run: |
+          python -m pip install --disable-pip-version-check -r requirements-test.txt
+          python -B scripts/validate_skill_package.py
+          python -B scripts/test_validate_skill_package.py

@@ -1,6 +1,7 @@
 ---
 name: jq-cli
 description: Use when Codex needs to inspect, transform, filter, validate, or summarize JSON with the jq CLI, especially for jq filters, JSON/JSONL pipelines, shell quoting, --arg/--argjson values, large inputs, module imports, or exit-status checks.
+license: MIT
 ---
 
 # jq CLI
@@ -101,9 +102,9 @@ jq -f transform.jq input.json
 
 ## References
 
-- Read `references/execution.md` for input modes, output modes, exit statuses,
-  and write-safety patterns.
-- Read `references/quoting.md` before running quote-heavy filters in
-  PowerShell, cmd.exe, POSIX shells, or CI YAML.
-- Read `references/gotchas.md` for precision, module/import, JSONL, memory, and
-  secret-leak hazards.
+- Read [the execution reference](references/execution.md) for input modes,
+  output modes, exit statuses, and write-safety patterns.
+- Read [the quoting reference](references/quoting.md) before running quote-heavy
+  filters in PowerShell, cmd.exe, POSIX shells, or CI YAML.
+- Read [the gotchas reference](references/gotchas.md) for precision, imports,
+  JSONL, memory, and secret-leak hazards.

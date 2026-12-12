@@ -1,7 +1,8 @@
 # Installation
 
 The installable Skill directory is `skills/jq-cli/`. Install the whole
-directory, including `SKILL.md` and the `references/` it loads at runtime.
+directory, including `SKILL.md`, `LICENSE`, and the `references/` it loads
+at runtime.
 
 The same Skill directory works across Agent Skills clients. The install path
 and invocation syntax vary by client. Make `jq` available on the PATH used by
@@ -230,7 +231,7 @@ using.
    Check for an existing jq-cli at the destination, including any link. Ask
    before overwriting an existing installation.
 2. Clone or download https://github.com/NPJigaK/jq-cli-skill to a temporary
-   location. Verify that skills/jq-cli contains SKILL.md and references/.
+   location. Verify that skills/jq-cli contains SKILL.md, LICENSE, and references/.
    Check that SKILL.md has valid YAML frontmatter with name set to jq-cli
    and a non-empty description.
 3. Copy the whole skills/jq-cli directory to the chosen destination without
