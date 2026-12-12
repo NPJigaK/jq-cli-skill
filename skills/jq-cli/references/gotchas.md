@@ -68,20 +68,31 @@ numbers as strings when exact representation matters.
 
 ## Modules and Imports Read Files
 
-jq supports modules and imports. Search paths can include user-level locations
-such as `~/.jq`, and a home-directory `.jq` file can be automatically sourced.
+Before running a supplied `.jq` file, read its body and follow every
+`import` and `include` through the resolved modules and data files. Check
+each dependency's own imports and any `search` metadata they use. Review
+the user-level startup file too, since jq can automatically source a
+`.jq` file in the user's home directory.
 
-For untrusted repositories or filters:
-
-- inspect `import` and `include` directives
-- prefer explicit `-L` paths for known modules
-- avoid running unknown jq modules against sensitive input
+Look for `env`, `$ENV`, and writes to stdout or stderr throughout the
+dependency chain. Prefer explicit `-L` directories containing reviewed
+modules. This option controls module search paths. Filters still have
+access to the process environment and can emit data.
+Use synthetic inputs in an isolated environment to investigate unfamiliar
+code. Keep sensitive data out until the full dependency chain is reviewed.
+[jq module search rules](https://jqlang.org/manual/v1.8/#modules)
 
 ## Environment and Secret Leakage
 
-jq can access environment data through builtins such as `$ENV` and `env`.
-Avoid printing whole environments or passing secrets through jq output unless
-the user explicitly asks.
+jq can access environment data through `$ENV` and `env`. Start with
+[type-only previews](execution.md#bounded-previews) for sensitive inputs.
+Include field names or values only when they are permitted and needed.
+
+Command-line arguments can appear in process listings, shell history, and
+traces. Pass sensitive input through an approved file or stdin. Keep tracing
+off and keep raw output and parser diagnostics out of chat and evaluation
+logs. Some parse errors quote parts of the input. Use a synthetic fixture
+when you need to inspect or share detailed errors.
 
 ## Output and Memory Explosions
 

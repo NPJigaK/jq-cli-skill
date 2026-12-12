@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the marked validation examples from the jq execution reference."""
+"""Run the marked validation and preview examples from the jq execution reference."""
 
 import json
 from pathlib import Path
@@ -8,7 +8,18 @@ import subprocess
 import tempfile
 import unittest
 
-from test_safe_rewrites import REFERENCE, find_bash
+from test_safe_rewrites import REFERENCE, find_bash, fingerprint
+
+
+PRIVATE_KEY = b"private_fixture_key_761b"
+PRIVATE_VALUE = b"private_fixture_value_642a"
+PRIVATE_INVALID_LITERAL = b"private_fixture_invalid_literal_815f"
+PRIVATE_RECORDS = (
+    b'{"%s":"%s%s"}\n[]\n"text"\n42\nfalse\n'
+    % (PRIVATE_KEY, PRIVATE_VALUE, b"a" * (1024 * 1024))
+)
+PREVIEW_ERROR = b"Could not preview JSON input\n"
+VALIDATION_ERROR = b"JSONL validation failed\n"
 
 
 class ValidationExampleTests(unittest.TestCase):
@@ -22,7 +33,7 @@ class ValidationExampleTests(unittest.TestCase):
         cls.examples = {}
         for name in (
             "stream-validation", "allowlist-filter", "jsonl-line-count",
-            "stream-count-json-values", "stream-count-array",
+            "stream-count-json-values", "stream-count-array", "preview-types", "validate-private-jsonl",
         ):
             blocks = re.findall(
                 rf"^<!-- test:{name} -->\n\n*```bash\n(.*?)^```$", reference, re.M | re.S
@@ -31,6 +42,18 @@ class ValidationExampleTests(unittest.TestCase):
                 raise AssertionError(f"Expected one marked Bash example for {name}, found {len(blocks)}")
             cls.examples[name] = blocks[0]
 
+    def run_example(
+        self, name: str, root: Path, *, trace: bool = False,
+    ) -> subprocess.CompletedProcess[bytes]:
+        script = root / "example.sh"
+        script.write_text(self.examples[name], encoding="utf-8", newline="\n")
+        command = [self.bash, "--noprofile", "--norc"]
+        if trace:
+            command.append("-x")
+        return subprocess.run(
+            [*command, script.name], cwd=root, capture_output=True, check=False, timeout=30,
+        )
+
     def check_example(
         self, name: str, files: dict[str, bytes], expected: list[object], *, fails: bool = False,
     ) -> None:
@@ -38,12 +61,7 @@ class ValidationExampleTests(unittest.TestCase):
             root = Path(directory)
             for filename, content in files.items():
                 (root / filename).write_bytes(content)
-            script = root / "example.sh"
-            script.write_text(self.examples[name], encoding="utf-8", newline="\n")
-            result = subprocess.run(
-                [self.bash, "--noprofile", "--norc", script.name],
-                cwd=root, capture_output=True, check=False, timeout=30,
-            )
+            result = self.run_example(name, root)
         diagnostic = f"stdout={result.stdout!r}, stderr={result.stderr!r}"
         if fails:
             self.assertNotEqual(result.returncode, 0, diagnostic)
@@ -56,6 +74,74 @@ class ValidationExampleTests(unittest.TestCase):
         self.assertEqual(actual, expected, diagnostic)
         for actual_value, expected_value in zip(actual, expected):
             self.assertIs(type(actual_value), type(expected_value), diagnostic)
+
+    def check_private_example(
+        self, name: str, content: bytes | None, *, stdout: bytes = b"", stderr: bytes = b"",
+    ) -> None:
+        for trace in (False, True):
+            with self.subTest(trace=trace), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                records = root / "records.jsonl"
+                expected_files = {root / "example.sh"}
+                if content is not None:
+                    records.write_bytes(content)
+                    original = fingerprint(records)
+                    expected_files.add(records)
+                result = self.run_example(name, root, trace=trace)
+
+                for channel, output in (("stdout", result.stdout), ("stderr", result.stderr)):
+                    for marker in (PRIVATE_KEY, PRIVATE_VALUE, PRIVATE_INVALID_LITERAL):
+                        self.assertFalse(marker in output, f"{name} leaked a fixture marker to {channel}")
+                self.assertEqual(set(root.iterdir()), expected_files)
+                if content is not None:
+                    self.assertEqual(fingerprint(records), original)
+
+                if stderr:
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0)
+                self.assertLessEqual(len(result.stdout), 52)
+                self.assertEqual(result.stdout, stdout)
+                if trace:
+                    self.assertIn(b"jq ", result.stderr)
+                else:
+                    self.assertEqual(result.stderr, stderr)
+
+    def test_preview_types(self) -> None:
+        five_types = b'["object","array","string","number","boolean"]\n'
+        cases = (
+            ("empty file", b"", b"[]\n", b""),
+            ("short CRLF input with no final newline", b"null\r\nfalse", b'["null","boolean"]\n', b""),
+            (
+                "longest five type names with a sixth value",
+                b"true\n" * 5 + b"null", b'["boolean","boolean","boolean","boolean","boolean"]\n', b"",
+            ),
+            (
+                "large first value and malformed sixth record",
+                PRIVATE_RECORDS + PRIVATE_INVALID_LITERAL, five_types, b"",
+            ),
+            ("malformed second record", b"false\n" + PRIVATE_INVALID_LITERAL, b"", PREVIEW_ERROR),
+            ("missing file", None, b"", PREVIEW_ERROR),
+        )
+        for label, content, stdout, stderr in cases:
+            with self.subTest(case=label):
+                self.check_private_example("preview-types", content, stdout=stdout, stderr=stderr)
+
+    def test_validate_private_jsonl(self) -> None:
+        cases = (
+            ("empty file", b"", b""),
+            ("CRLF and no final newline", b"null\r\nfalse\r\ntrue", b""),
+            ("large first value", PRIVATE_RECORDS, b""),
+            ("malformed sixth record", PRIVATE_RECORDS + PRIVATE_INVALID_LITERAL, VALIDATION_ERROR),
+            ("blank line", b"{}\n\n[]\n", VALIDATION_ERROR),
+            ("multiple values on one line", b"{} []\n", VALIDATION_ERROR),
+            ("JSON value spanning lines", b'[\n  "item"\n]\n', VALIDATION_ERROR),
+            ("raw Ctrl-Z after a valid value", b"true\nfalse\x1a\n", VALIDATION_ERROR),
+            ("missing file", None, VALIDATION_ERROR),
+        )
+        for label, content, stderr in cases:
+            with self.subTest(case=label):
+                self.check_private_example("validate-private-jsonl", content, stderr=stderr)
 
     def test_stream_validation(self) -> None:
         valid = b'[{"id": 1}]'
