@@ -21,17 +21,43 @@ output, and rewrite files through a validated temporary result.
 
 ## Quick Start
 
+Install the [jq executable](https://jqlang.org/download/) and check that
+it's on your path. The optional `npx` installer also needs
+[Node.js 22.20 or newer](https://github.com/vercel-labs/skills#install-a-skill).
+
+```bash
+jq --version
+```
+
+From the project directory where you want to use the skill, install it
+for Codex.
+
 ```bash
 npx skills add NPJigaK/jq-cli-skill --skill jq-cli --agent codex
 ```
 
+Open a Codex session in that project and send this read-only prompt. It
+includes all the input you need.
+
 ```text
-$jq-cli Inspect this JSON file and summarize the top-level shape.
+$jq-cli Use jq to read the literal key foo.bar from {"foo.bar":42}.
 ```
 
-The same skill works with Codex, Claude Code, Cursor, and other Agent Skills
-clients. For Claude Code, Cursor, global installs, no-install usage, and manual
-agent prompts, see [INSTALL.md](INSTALL.md).
+The expected result is `42`. For a Bash check outside the agent, run both
+commands with the same input.
+
+```bash
+printf '%s\n' '{"foo.bar":42}' | jq '.["foo.bar"]'  # 42
+printf '%s\n' '{"foo.bar":42}' | jq '.foo.bar'     # null
+```
+
+`.foo.bar` looks for nested keys. The brackets access the literal key.
+If `jq --version` fails, check the executable and your PATH. If only
+`$jq-cli` is missing, check the install scope and reopen the session in
+the intended project.
+
+See [INSTALL.md](INSTALL.md) for Claude Code, Cursor, user-wide installs,
+manual installation, and managing existing copies.
 
 The installable Skill is:
 
@@ -144,7 +170,8 @@ Windows PowerShell 5.1.
 python -B scripts/test_powershell_quoting.py
 ```
 
-The skill includes a small seed set of evaluation cases in
+Use Python 3.10 or newer for the evaluation workspace generator. The skill
+includes a small seed set of evaluation cases in
 `skills/jq-cli/evals/evals.json`. These are not OpenAI hosted Evals API objects.
 
 From the repository root, prepare a local workspace outside the repository, then
