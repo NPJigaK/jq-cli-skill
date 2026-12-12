@@ -136,6 +136,14 @@ stream-wide checks, allowlist filtering, and JSONL line counting.
 python -B scripts/test_validation_examples.py
 ```
 
+With PowerShell 7.3+ available, test string argument handling in Standard
+and Legacy modes. On Windows the tests also exercise Windows mode and
+Windows PowerShell 5.1.
+
+```bash
+python -B scripts/test_powershell_quoting.py
+```
+
 The skill includes a small seed set of evaluation cases in
 `skills/jq-cli/evals/evals.json`. These are not OpenAI hosted Evals API objects.
 
