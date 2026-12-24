@@ -213,8 +213,11 @@ python -B scripts/test_prepare_eval_workspace.py
 
 ## SkillSpector Scans
 
-SkillSpector runs static analysis in report-only mode (`fail-on: none`). Pull
-requests to `main` scan changed skills, or all skills if the diff is unavailable.
+The static scan fails on a Critical finding (`fail-on: critical`). Lower-severity
+findings remain visible in the report. A passing badge can include High findings
+even if SkillSpector rates the skill Critical overall.
+
+Pull requests to `main` scan changed skills, or all skills if the diff is unavailable.
 Pushes to `main`, the Monday 03:37 UTC schedule, and manual runs from `main`
 scan all skills. The jq examples run in the separate
 [Test jq examples workflow](https://github.com/NPJigaK/jq-cli-skill/actions/workflows/test.yml).
