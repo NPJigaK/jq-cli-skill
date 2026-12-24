@@ -28,10 +28,10 @@ jobs:
           persist-credentials: false
 
       - name: Run SkillSpector
-        uses: NPJigaK/skillspector-action@69eb745a0286aea42a25892f3cafd44e57a5749c # v1.1.1
+        uses: NPJigaK/skillspector-action@f455c07ad7c55570ea6f72a593b1402d007e753c # v1.2.4
         with:
           path: .
           changed-only: ${{ github.event_name == 'pull_request' }}
           upload-sarif: true
           llm: false
-          fail-on: none
+          fail-on: critical
